@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Holograma Reactivo Pro</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.0/p5.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; }
+        #instrucciones {
+            position: absolute; top: 20px; left: 20px; color: white;
+            font-family: 'Courier New', Courier, monospace;
+            background: rgba(0,0,0,0.7); padding: 15px; border-radius: 5px;
+            border: 1px solid #555; z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+<div id="instrucciones">
+    <strong>SISTEMA DE COLOR DINÁMICO</strong><br>
+    • Pellizca: Cambia tamaño y COLOR.<br>
+    • El color cambia según el radio.<br>
+    <span id="status">Iniciando...</span>
+</div>
+
+<script>
+let hands;
+let camera;
+let detections = null;
+let targetRadius = 150;
+let currentRadius = 150;
+let points = [];
+let numPoints = 3000; // Alta densidad
+
+function setup() {
+    createCanvas(windowWidth, windowHeight, WEBGL);
+    
+    // Cambiamos el modo de color a HSB para facilitar el cambio de color
+    // H: 360 (círculo cromático), S: 100, B: 100, A: 1.0
+    colorMode(HSB, 360, 100, 100, 1);
+    
+    // Generar puntos de la esfera
+    for (let i = 0; i < numPoints; i++) {
+        let u = Math.random();
+        let v = Math.random();
+        let theta = 2 * PI * u;
+        let phi = acos(2 * v - 1);
+        points.push(createVector(sin(phi) * cos(theta), sin(phi) * sin(theta), cos(phi)));
+    }
+
+    setupHandTracking();
+}
+
+function setupHandTracking() {
+    hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5 });
+    hands.onResults((results) => { 
+        detections = results;
+        document.getElementById('status').innerText = "Sensor Online";
+    });
+
+    const videoElement = document.createElement('video');
+    camera = new Camera(videoElement, {
+        onFrame: async () => { await hands.send({image: videoElement}); },
+        width: 640, height: 480
+    });
+    camera.start();
+}
+
+function draw() {
+    background(0, 0, 5); // Fondo casi negro con un toque de azul profundo
+    
+    let targetX = 0;
+    let targetY = 0;
+
+    if (detections && detections.multiHandLandmarks.length > 0) {
+        const hand = detections.multiHandLandmarks[0];
+        let d = dist(hand[4].x, hand[4].y, hand[8].x, hand[8].y);
+        
+        targetRadius = map(d, 0.05, 0.4, 40, height * 0.45);
+        currentRadius = lerp(currentRadius, targetRadius, 0.1);
+
+        targetX = map(hand[8].x, 1, 0, -width/2, width/2);
+        targetY = map(hand[8].y, 0, 1, -height/2, height/2);
+    }
+
+    // --- LÓGICA DE COLOR ---
+    // Mapeamos el radio actual (que va de 40 a height*0.45) 
+    // a un rango de color (ejemplo: 180 (Cian) a 360 (Rojo))
+    let dynamicHue = map(currentRadius, 40, height * 0.45, 180, 360);
+    
+    push();
+    translate(targetX, targetY, 0);
+    rotateY(frameCount * 0.01);
+    rotateZ(frameCount * 0.005);
+
+    strokeWeight(2.2);
+    beginShape(POINTS);
+    for (let i = 0; i < points.length; i++) {
+        let p = points[i];
+        
+        // Efecto de parpadeo suave
+        let brightness = map(sin(frameCount * 0.1 + i), -1, 1, 70, 100);
+        
+        // Aplicamos el color dinámico basado en el tamaño
+        // Le sumamos un pequeño offset basado en 'i' para que no sea un color plano
+        let pColor = (dynamicHue + (i % 30)) % 360; 
+        stroke(pColor, 80, brightness, 0.8);
+        
+        let r = currentRadius + noise(i, frameCount * 0.02) * 15;
+        vertex(p.x * r, p.y * r, p.z * r);
+    }
+    endShape();
+    pop();
+}
+
+function windowResized() {
+    resizeCanvas(windowWidth, windowHeight);
+}
+</script>
+</body>
+</html>
